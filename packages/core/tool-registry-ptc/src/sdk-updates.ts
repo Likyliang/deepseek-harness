@@ -7,6 +7,7 @@ const GROUP = 'tools:sdk:inc:g'
 const GROUP_NAME = /^tools:sdk:inc:g(?:[0-2]\d|3[01])$/u
 const TOOL = '\n\nAvailable `run_code` tool '
 const FENCE = '\n```'
+const STATUS = '\n\nCurrent tool status\n'
 
 interface Binding {
   name: string
@@ -60,10 +61,30 @@ function partition(text: string, count: number) {
   return { guide, groups }
 }
 
-function withdrawal(before: readonly Binding[], after: readonly Binding[]): string {
+function previousBindings(prior: string, label: string): Binding[] | undefined {
+  if (!prior.startsWith(label + ' ')) return
+  const first = prior.indexOf(TOOL)
+  if (first < 0) return []
+  const footer = prior.indexOf(STATUS, prior.lastIndexOf(FENCE) + FENCE.length)
+  return bindings(prior.slice(first, footer < 0 ? undefined : footer))
+}
+
+function availability(before: readonly Binding[], after: readonly Binding[], restoring: boolean): string {
+  const old = new Map(before.map(entry => [entry.name, entry.text]))
   const live = new Set(after.map(entry => entry.name))
-  const removed = before.filter(entry => !live.has(entry.name)).map(entry => entry.name)
-  return removed.length ? ` Unavailable tools: ${JSON.stringify(removed)}.` : ''
+  const lines: string[] = []
+  for (const { name } of before) {
+    if (!live.has(name)) lines.push(`${name} is unavailable in the run_code SDK.`)
+  }
+  for (const { name, text } of after) {
+    if (!old.has(name)) {
+      const state = restoring ? 'available again' : 'now available'
+      lines.push(`${name} is ${state} in the run_code SDK.`)
+    } else if (old.get(name) !== text) {
+      lines.push(`${name} is available in the run_code SDK. Use its signature above.`)
+    }
+  }
+  return lines.join('\n')
 }
 
 function retirement(name: string): string {
@@ -86,23 +107,27 @@ function changes(original: Section, current: Section, old: ReadonlyMap<string, s
     const restore = initial.length === list.length && list.every((entry, j) => entry.text === initial[j]?.text)
     if (restore && !prior) continue
     const label = `[run_code group ${id}/${count}]`
-    let removed = ''
-    if (prior) {
-      if (!prior.startsWith(label + ' ')) return
-      const first = prior.indexOf(TOOL)
-      const previous = bindings(first < 0 ? '' : prior.slice(first))
-      if (!previous) return
-      removed = withdrawal(previous, list)
-    }
+    const previous = prior ? previousBindings(prior, label) : initial
+    if (!previous) return
     const declarations = list.map(entry => entry.text).join('')
-    const section = { name, order: current.order, interpolate: false }
+    const scope = list.length ? 'Use these declarations for this group.' : 'This group is empty.'
+    const state = availability(restore ? previous : initial, list, restore)
+    const footer = state && STATUS + state
+    const text = `${label} ${scope} Ignore earlier versions of this group.${declarations}${footer}`
+    const section = { name, order: current.order, interpolate: false, text }
     if (restore) {
-      const status = list.length ? 'Restore its original tools below.' : 'This group is empty.'
-      updates.push({ ...section, retire: true,
-        text: `${label} Cancel every update to this group. ${status} Other groups stay unchanged.${removed}${declarations}` })
+      updates.push({ ...section, retire: true })
+    } else if (!prior) {
+      updates.push(section)
     } else {
-      updates.push({ ...section, replacement: removed.trim(),
-        text: `${label} This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.${withdrawal(initial, list)}${declarations}` })
+      // Keep the committed text independent of the previous step. Only the
+      // transition notice mentions a removed addition or a returning original.
+      const baseline = new Set(initial.map(entry => entry.name))
+      const live = new Set(list.map(entry => entry.name))
+      const seen = new Set(previous.map(entry => entry.name))
+      const removed = previous.filter(entry => !baseline.has(entry.name) && !live.has(entry.name))
+      const returned = list.filter(entry => baseline.has(entry.name) && !seen.has(entry.name))
+      updates.push({ ...section, replacement: availability(removed, returned, true) })
     }
   }
   return updates
@@ -145,6 +170,16 @@ export function mountSdkUpdates(ctx: Context, registry: PtcToolRegistry, count: 
         if (updates) {
           sections[sections.indexOf(sdk)] = { ...sdk, text: original.text }
           return { ...view, sections: [...sections, ...updates] }
+        }
+      }
+      // On a configuration change the host can omit a byte-identical SDK.
+      // Restore those groups using the original partition in that case.
+      if (original?.text === sdk.text && old.size && !sections.some(s => old.has(s.name))) {
+        const prior = old.values().next().value
+        const previousCount = Number(prior?.match(/^\[run_code group \d\d\/(\d{1,2})\]/u)?.[1])
+        if (previousCount > 0 && previousCount <= 32) {
+          const notices = changes(original, sdk, old, previousCount)
+          if (notices?.length === old.size) return { ...view, sections: [...sections, ...notices] }
         }
       }
       for (const name of old.keys()) {

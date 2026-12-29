@@ -155,18 +155,29 @@ Error: code run failed (abort): run_code exceeded its limit of 2048 tool calls (
 
 #### 模型可见内容
 
-以 `sdkUpdateGroups: 16` 为例，如果已有 `image` 和 `foo` 两个工具，新增 `describe_image` 会更新 `tools:sdk:inc:g10`。模型先读到下方第一条通知，再读到 `describe_image` 和 `image` 的声明。移除 `describe_image` 后，第二条通知和 `image` 的声明将该组恢复到初始状态。两次更新都不影响第 07 组的 `foo`。如果某组原本没有工具，恢复时会显示 `This group is empty.`。
+以 `sdkUpdateGroups: 16` 为例，已有 `image` 和 `foo` 时，新增 `describe_image` 只更新第 10 组。模型先读到该组当前的 `describe_image` 和 `image` 声明，再读到下方的状态说明。移除 `describe_image` 后，宿主重新发送 `image` 的初始声明并指明撤销的工具。第 07 组的 `foo` 始终不变。
 
-##### 更新第 10 组
+如果初始工具暂时不可见，恢复时会标明该工具再次可用。若同组还有其他变更，宿主在声明前单独说明哪些初始工具已恢复、哪些临时新增的工具已撤销。这些提示只出现一次。空组显示 `This group is empty.`。
+
+##### 新增工具
 
 ```markdown
-[run_code group 10/16] This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.
+Current tool status
+describe_image is now available in the run_code SDK.
 ```
 
-##### 恢复第 10 组
+##### 撤销工具
 
 ```markdown
-[run_code group 10/16] Cancel every update to this group. Restore its original tools below. Other groups stay unchanged. Unavailable tools: ["describe_image"].
+Current tool status
+describe_image is unavailable in the run_code SDK.
+```
+
+##### 恢复初始工具
+
+```markdown
+Current tool status
+image is available again in the run_code SDK.
 ```
 
 ##### 回退到完整 SDK 时撤销第 10 组的更新
@@ -177,7 +188,7 @@ Disregard all updates to run_code group 10. Follow the current SDK.
 
 #### Token 影响
 
-分组不会给初始 SDK 增加文本。此后每次更新都会追加通知和变更组内当前的全部声明，未变更的组不增加 token。局部变更可以节省 token，但若许多组同时变化，开销可能超过更新完整 SDK。
+分组不会给初始 SDK 增加文本。此后每次更新都会追加变更组内当前的全部声明，并标明可用性或签名发生变化的工具，未变更的组不增加 token。局部变更可以节省 token，但若许多组同时变化，开销可能超过更新完整 SDK。
 
 #### KV Cache 影响
 

@@ -534,7 +534,7 @@ tools.write: (args: {
 
 <!-- system/message change 1 -->
 
-[run_code group 04/16] This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.
+[run_code group 04/16] Use these declarations for this group. Ignore earlier versions of this group.
 
 Available `run_code` tool `document_convert`:
 
@@ -576,7 +576,10 @@ tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
 }>
 ```
 
-[run_code group 08/16] This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.
+Current tool status
+document_convert is now available in the run_code SDK.
+
+[run_code group 08/16] Use these declarations for this group. Ignore earlier versions of this group.
 
 Available `run_code` tool `document_recalculate`:
 
@@ -601,7 +604,10 @@ tools.document_recalculate: (args: {
 }>
 ```
 
-[run_code group 09/16] This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.
+Current tool status
+document_recalculate is now available in the run_code SDK.
+
+[run_code group 09/16] Use these declarations for this group. Ignore earlier versions of this group.
 
 Available `run_code` tool `create_goal`:
 
@@ -673,3 +679,6 @@ tools.document_render: (args: {
   renderer: "libreoffice" | "poppler";
 }>
 ```
+
+Current tool status
+document_render is now available in the run_code SDK.
