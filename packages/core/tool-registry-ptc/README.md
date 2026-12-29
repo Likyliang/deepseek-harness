@@ -34,6 +34,8 @@ Add this row to a composition with `dsh-tools` mounted. The plugin installs a PT
     maxParallelSubCalls: 10
 ```
 
+If the visible tools change during a session, add `sdkUpdateGroups: 16` under `config` to update SDK declarations in groups. Any integer from `1` to `32` sets the number of groups. The default (`0`) updates the full SDK whenever it changes. Grouping applies only to the PTC root and leaves included program tools, execution permissions, and approval checks unchanged.
+
 Root `run_code` calls are exclusive and execute serially. `maxParallelSubCalls` limits parallel-safe nested calls within each program and defaults to `10`; it must be a positive integer, with `1` selecting serial execution. Exclusive calls form barriers.
 
 `maxSubCallsPerMinute` defaults to `1024` and must be a positive integer. Each `run_code` gets `floor(resolved timeoutMs / 60000 × maxSubCallsPerMinute)` tool-call attempts: the default Node timeout of two minutes allows 2048. Runtime defaults and timeout caps apply before this calculation; no deadline means no finite call allowance. This is a total allowance, not a rolling window, so calls may happen in a burst. All tool bindings share the count, including queued calls, invalid arguments, and failed tools. The next attempt terminates the entire program through the runtime abort path, cancels active subcalls, and abandons queued calls before returning `CODE_RUN_FAILED`. As with a timeout, catching a binding error cannot keep the program running; retained runtime state is discarded. Completed tool effects remain, and the next program starts a fresh count.
@@ -68,6 +70,10 @@ The plugin's `apply` calls `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, conf
 
 A PTC root exposes the reserved `run_code` entry and a deterministic TypeScript SDK. Each SDK binding captures a frozen ToolSchema and passes it through the scheduler to its execution context. With a model step, the first binding query pins the bindings the step declares, so the SDK, the step's programs, and their nested calls use the same definitions; a binding replaced or added while the model responds fails as `UNKNOWN_TOOL` until the next step. Before policy, a started call records only pairing ids, name, and normalized arguments; its settle event preserves the rendered result, optional presentation metadata, and structured error. Metadata is projected from that call’s canonical value and frozen; it changes neither the program value nor model content. Description and parameters remain transient and never enter Session events or SDK output. Calls are scheduled through a per-run pool that reuses the native concurrency contract. A model-direct call naming a binding fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval, guards, and execution wrappers, and its message names the entries the Agent can call directly, such as `run_code`; the announced tools and the callable tools stay the same. Intermediate binding values are execution-local; only the outer `run_code` result has a hard size cap.
 
+With grouping enabled, the first step commits the usual full `tools:sdk` section as the baseline. The registry assigns tools to stable groups by name and appends only groups whose declarations change. When a group matches the baseline again, the registry retires its update. It reads committed sections from the [system prompt](../system-prompt/README.md#use-this-package), so resuming a session preserves active updates without rewriting history.
+
+A fresh assembly after compaction establishes a new baseline from the current SDK. A retry that reuses an earlier assembly rebuilds from its captured baseline and active groups. If the SDK instructions change or the declaration format becomes ambiguous, the registry falls back to the full SDK and retires outstanding group updates.
+
 Text inspection reuses the completed pipeline's `output.render` result after content policies. It neither executes the tool nor renders it again. Replacements made only for the dispatch log do not change the program's inspection text.
 
 New sub-calls use `<parent>:ptc:<n>` ids. Consumers treat these ids as opaque and correlate events by exact equality; restored historical ids retain their original bytes.
@@ -85,6 +91,7 @@ When the caller cancels and the runtime reports `abort`, `run_code` waits for cl
 Custom host integrations that mount their own root through `mountRoot()` retain the `PtcToolRegistry` instance and call `reset(agent)` to clear that Agent's environment; reset is not a model tool or SDK binding. It requires a state-retaining runtime, cancels active calls, invokes `release(agent)`, and waits for process and started nested-tool cleanup without requiring the program to respond. When the runtime reports losing an environment, `agent/pre-step` checks whether the Agent can currently call the program directly or through an SDK binding. If so, the step records a reminder to recreate variables and object handles and check completed external actions before repeating them. The Agent keeps the reminder pending across provider reloads and cancelled steps until it enters Session history. An Agent starting with history receives the same reminder on the first model step that offers the program because its new state owner starts empty. Concurrent resets share cleanup. Missing or unsupported runtimes reject without blocking admission. Cleanup failure throws `CodeResetFailedError`; later programs report `CodeRunFailedError` with host-reset guidance until an explicit retry succeeds. Reset does not undo completed tool effects.
 
 - [`src/index.ts`](src/index.ts) — `PtcToolRegistry` and its `mountRoot()`, the root plugin, step-pinned bindings, and host environment reset.
+- [`src/sdk-updates.ts`](src/sdk-updates.ts) — Group assignment, declaration comparison, and restoration of the original SDK bindings.
 - [`src/ptc.ts`](src/ptc.ts) — The program entry: schema text, runtime checks, nested bindings, and result projection.
 - [`src/ptc-calls.ts`](src/ptc-calls.ts) — Call admission and cancellation; reset waits for runtime release and nested-tool cleanup before admitting new calls.
 
@@ -144,6 +151,38 @@ Fixed per-request cost proportional to the visible definitions. PTC mode trades 
 
 Prefix-stable while the root selection, generated SDK, transport schema, and visible tool set are unchanged. Root or filter changes may invalidate reuse from the first changed prompt or schema token. Changing `maxSubCallsPerMinute` does not change prompt or schema tokens.
 
+### Incremental SDK updates on the PTC root
+
+#### What the model sees
+
+With `sdkUpdateGroups: 16`, adding `describe_image` alongside `image` and `foo` updates `tools:sdk:inc:g10`. The first notice below precedes the declarations for `describe_image` and `image`. Removing `describe_image` restores the original group with the second notice and the `image` declaration. Both updates leave `foo` in group 07 untouched. A group with no original tools reports `This group is empty.` on restoration.
+
+##### Update to group 10
+
+```markdown
+[run_code group 10/16] This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.
+```
+
+##### Restoration of group 10
+
+```markdown
+[run_code group 10/16] Cancel every update to this group. Restore its original tools below. Other groups stay unchanged. Unavailable tools: ["describe_image"].
+```
+
+##### Retirement of group 10 on fallback to the full SDK
+
+```markdown
+Disregard all updates to run_code group 10. Follow the current SDK.
+```
+
+#### Token effect
+
+Grouping adds no text to the initial SDK. Each later update adds a notice and every current declaration in the changed group. Unchanged groups add no tokens. Small changes can save tokens, while changes across many groups can cost more than a full SDK update.
+
+#### KV Cache effect
+
+Appending group updates preserves the earlier request prefix when the adapter keeps system messages in place. Rebuilding the prompt or changing the `run_code` schema can limit reuse from the first changed token.
+
 ### Included program tools
 
 #### What the model sees
@@ -164,6 +203,7 @@ The schema remains stable while the caller's description and runtime settings re
 
 These constraints apply to the host integration and accepted calls.
 
+- **Resuming with a different root** — a process that starts without the PTC registry cannot retire its previous SDK updates. Start a new session when switching directly to a native root.
 - **Program Images need a value reference** — read_image, CUA screenshots, and values whose `{ type: 'image', attachment }` entries reference every result image yield `Image`s; other image-producing tools keep their declared values and automatically attach their pictures as additional model context.
 - **Program Images require attachment path mapping** — the filesystem must map stored host attachments to readable program paths. `fs-ssh` has no such mapping, so read_image and CUA image adaptation rejects in that composition, while value-referenced images stay raw JSON and reach the model as additional context.
 - **No built-in reset control** — the shipped Loader plugin does not expose its registry instance through a service, GUI control or SDK endpoint. Hosts needing reset must construct a `PtcToolRegistry`, mount it with `mountRoot()`, and retain it in their own composition; that integration owns retries after a failed reset.

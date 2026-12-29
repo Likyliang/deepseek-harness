@@ -257,6 +257,32 @@ describe('section admission', () => {
     expect(await h.commit()).toEqual([])
   })
 
+  it('returns detached committed sections only while ordinary instructions are in effect', async () => {
+    const h = await harness()
+    const read = () => h.ctx.systemPrompt.committedSections(h.session)
+    const policy = { name: 'policy', order: 1, text: 'Policy.' }
+    h.ctx.systemPrompt.section(policy)
+    const prepared = await h.ctx.systemPrompt.assemble({ session: h.session })
+    expect(read()).toEqual([])
+    admit(h.session, prepared)
+    const snapshot = read()
+    expect(snapshot).toEqual([policy])
+    Reflect.set(snapshot[0]!, 'text', 'Edited by caller.')
+    Reflect.set(snapshot, 'length', 0)
+    expect(read()).toEqual([policy])
+
+    const leave = h.ctx.systemPrompt.section({ name: 'override', order: 0, text: 'Exclusive.', complete: true })
+    await h.commit()
+    expect(read()).toEqual([])
+    leave()
+    await h.commit()
+    expect(read()).toEqual([policy])
+    markCompaction(h.session)
+    expect(read()).toEqual([])
+    await h.commit()
+    expect(read()).toEqual([policy])
+  })
+
   it('retires through producer disposal without calling its text callback again', async () => {
     const h = await harness()
     const render = vi.fn(() => 'Plugin instructions.')

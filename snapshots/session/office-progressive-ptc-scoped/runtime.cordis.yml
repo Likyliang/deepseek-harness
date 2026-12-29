@@ -1,4 +1,8 @@
-# Replays the office-progressive-ptc Session with the default scoped REPL.
+# Keep the initial SDK intact and update only the groups affected by loading the office skill.
+- id: tool-registry-ptc
+  config:
+    sdkUpdateGroups: 16
+
 - id: ptc-runtime
   config:
     launch:

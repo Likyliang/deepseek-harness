@@ -79,6 +79,8 @@ ctx.systemPrompt.section({
 
 agent loop 在 `agent/pre-step` 之前为每个拟议步骤调用 `assemble(context)`，传入 Session、捕获的模型选择（`context.modelSelection`）和该步骤的 `ToolStep`（`context.toolStep`）。工具注册表恰好声明 `context.toolStep` 捕获的条目，即该步骤的调用所执行的定义；程序注册表读取 `context.toolStep` 来渲染该步骤的绑定。结果为该 Session 固定段文本和生命周期。每次模型尝试前，循环追加 `assembly.systemUpdates(retry)` 返回的写入：首次尝试写入普通增量；压缩后的首次尝试（包括重试）写入重建的系统头节点。重试复用该组装，不重新求值段回调。提交前拒绝或取消不会改变已提交准入。组装后的来源变化留到下一次组装处理。展示监听器接收段、上下文与变量；工具声明仍由提供方持有。
 
+`ctx.systemPrompt.committedSections(session)` 以只读数组的形式返回会话中当前生效的指令，每条记录包含 `{ name, order, text }`。完整提示词覆盖各段（`complete`）或等待重建（`needsRebuild`）时，返回 `[]`。这份快照仅用于准备本次变更。提交时，宿主仍会调用 `assembly.systemUpdates()`，将组装时捕获的段与最新的会话投影比较。
+
 调用返回的 disposer 或卸载所属插件时，Cordis 清理只移除对应注册。移除覆盖会显露下一个活跃定义，并按普通文本更新处理。只有当 Session 可见的作用域链中已无活跃注册，且该 Session 此前提交过此名称时，才会退役；通知来自该 Session 观察过的最后一个被释放的注册。可将 `retirement` 设为非空字面通知；省略时使用 `The earlier instructions from ${name} no longer apply.`。退役绝不调用已销毁生产方的回调。组装前销毁并重新注册同名段时，会将新文本与已提交文本比较；文本和顺序相同则不发送内容。
 
 ```text

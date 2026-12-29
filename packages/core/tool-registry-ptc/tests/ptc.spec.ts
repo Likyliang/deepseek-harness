@@ -11,7 +11,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUserMessage, HarnessError, type ToolCallId  } from '@deepseek-ai/dsh-llm'
+import { createSystemMessage, createUserMessage, HarnessError, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -82,6 +83,7 @@ interface SetupOptions {
   mode?: 'native' | 'ptc'
   maxSubCallsPerMinute?: number
   maxParallelSubCalls?: number
+  sdkUpdateGroups?: number
   runtime?: false | { language?: string }
   toolOrder?: string[]
 }
@@ -96,6 +98,7 @@ async function setup(options: SetupOptions = {}) {
   const executor = options.mode === 'native' ? mountNativeRoot(ctx) : new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config: {
     ...options.maxSubCallsPerMinute !== undefined ? { maxSubCallsPerMinute: options.maxSubCallsPerMinute } : {},
     ...options.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.maxParallelSubCalls } : {},
+    ...options.sdkUpdateGroups !== undefined ? { sdkUpdateGroups: options.sdkUpdateGroups } : {},
   } })
   if (executor instanceof PtcToolRegistry) executor.mountRoot()
   let runtime: FakeRuntime | undefined
@@ -551,6 +554,159 @@ describe('mode-aware wire contribution', () => {
     expect(sdk?.text).toContain('tools.echo: (args: {')
     expect(sdk?.text).not.toContain('tools.run_code:')
     expect(sdk?.text).not.toContain('tools.bash(')
+  })
+
+  it('keeps the initial SDK intact and retires only the changed group after replay', async () => {
+    const { ctx, executor, systemPrompt } = await setup({ sdkUpdateGroups: 16 })
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await stepAgent(ctx)
+    const { session } = agent
+    registerEcho(ctx, 'image')
+    registerEcho(ctx, 'foo')
+    const fullSdk = (executor as PtcToolRegistry).renderSdk(ToolStep.capture(ctx.tools, agent))
+    const initial = admittedMessages(await commitPrompt(ctx, session, agent))
+    expect(initial.flatMap(message => message.source.sections ?? []).filter(section => section.name.startsWith('tools:sdk')))
+      .toMatchObject([{ name: 'tools:sdk', state: 'active' }])
+    expect(initial.flatMap(message => message.content)).toContainEqual({ type: 'text', text: fullSdk })
+    expect(admittedMessages(await commitPrompt(ctx, session, agent))).toEqual([])
+
+    const remove = ctx.tools.register(defineContentToolFixture({
+      name: 'describe_image', description: 'Describe an image.', parameters: {}, async execute() { return [] },
+    }))
+    const group = 'tools:sdk:inc:g10'
+    const draft = await systemPrompt.assemble({ scope: agent, session, toolStep: ToolStep.capture(ctx.tools, agent) })
+    const pending = admittedMessages(draft)
+    const added = admittedMessages(await commitPrompt(ctx, session, agent))
+    expect(added).toMatchObject([{ source: { sections: [{ name: group, state: 'active' }] } }])
+    expect(added[0]!.content).toEqual(pending[0]!.content)
+    const update = extractTextContent(added[0]!.content)
+    expect(update).toContain('tools.describe_image:')
+    expect(update).toContain('tools.image:')
+    expect(update).not.toContain('tools.foo:')
+    expect(draft.systemUpdates(true)).toEqual([])
+
+    const replay = await createUnpublishedSession(ctx, { id: session.id, header: session.header, seed: session.snapshotEvents() })
+    const { agent: resumed } = await mintAgentScope(ctx, 'resumed', replay)
+    expect(admittedMessages(await commitPrompt(ctx, replay, resumed))).toEqual([])
+    remove()
+    const restored = admittedMessages(await commitPrompt(ctx, replay, resumed))
+    expect(restored).toMatchObject([{ source: { sections: [{ name: group, state: 'retired' }] } }])
+    const notice = extractTextContent(restored[0]!.content)
+    expect(notice).toContain('describe_image')
+    expect(notice).not.toContain('tools.describe_image:')
+    expect(notice).toContain('tools.image:')
+    expect(notice).not.toContain('tools.foo:')
+    expect(admittedMessages(await commitPrompt(ctx, replay, resumed))).toEqual([])
+  })
+
+  it('withdraws baseline tools and keeps earlier additions withdrawn on a later group change', async () => {
+    const { ctx } = await setup({ sdkUpdateGroups: 16 })
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await stepAgent(ctx)
+    const commit = async () => admittedMessages(await commitPrompt(ctx, agent.session, agent))
+    const register = (name: string) => ctx.tools.register(defineContentToolFixture({
+      name, description: name, parameters: {}, async execute() { return [] },
+    }))
+    const removeImage = register('image')
+    registerEcho(ctx, 'foo')
+    await commit()
+    removeImage()
+    const empty = await commit()
+    expect(extractTextContent(empty[0]!.content)).toContain('Unavailable tools: ["image"].')
+    const removeDescription = register('describe_image')
+    const added = extractTextContent((await commit())[0]!.content)
+    expect(added).toContain('Unavailable tools: ["image"].')
+    expect(added).toContain('tools.describe_image:')
+    removeDescription()
+    const withdrawn = extractTextContent((await commit())[0]!.content)
+    expect(withdrawn).toContain('Unavailable tools: ["describe_image"].')
+    expect(withdrawn).toContain('Unavailable tools: ["image"].')
+    expect(withdrawn).not.toContain('tools.foo:')
+    expect(await commit()).toEqual([])
+  })
+
+  it('preserves omitted third-party instructions and never duplicates a group supplied by middleware', async () => {
+    const { ctx } = await setup({ sdkUpdateGroups: 16 })
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await stepAgent(ctx)
+    const note = 'tools:sdk:inc:guidance'
+    const group = 'tools:sdk:inc:g10'
+    ctx.systemPrompt.section({ name: note, order: 1, text: 'Custom guidance.' })
+    registerEcho(ctx, 'foo')
+    await commitPrompt(ctx, agent.session, agent)
+    ctx.on('system-prompt/assemble', async (_input, _context, next) => {
+      const view = await next()
+      return { ...view, sections: view.sections.filter(s => s.name !== note)
+        .map(s => s.name === group ? { ...s, text: 'Custom group.' } : s) }
+    })
+    registerEcho(ctx, 'describe_image')
+    const changed = admittedMessages(await commitPrompt(ctx, agent.session, agent))
+    expect(changed.flatMap(m => m.source.sections?.map(s => s.name))).toEqual(['tools:sdk', group])
+    expect(extractTextContent(changed[0]!.content)).toContain('Custom group.')
+    expect(admittedMessages(await commitPrompt(ctx, agent.session, agent))).toEqual([])
+  })
+
+  it.each([0, 8])('retires old overrides when a session resumes with sdkUpdateGroups=%i', async (sdkUpdateGroups) => {
+    const { ctx } = await setup({ sdkUpdateGroups: 16 })
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await stepAgent(ctx)
+    registerEcho(ctx, 'foo')
+    await commitPrompt(ctx, agent.session, agent)
+    registerEcho(ctx, 'describe_image')
+    await commitPrompt(ctx, agent.session, agent)
+
+    const { ctx: fresh } = await setup({ sdkUpdateGroups })
+    onTestFinished(() => fresh.fiber.dispose())
+    registerEcho(fresh, 'foo')
+    registerEcho(fresh, 'describe_image')
+    const { id, header } = agent.session
+    const replay = await createUnpublishedSession(fresh, { id, header, seed: agent.session.snapshotEvents() })
+    const { agent: resumed } = await mintAgentScope(fresh, 'resumed', replay)
+    const updated = admittedMessages(await commitPrompt(fresh, replay, resumed))
+    expect(updated).toMatchObject([{ source: { sections: [
+      { name: 'tools:sdk', state: 'active' },
+      { name: 'tools:sdk:inc:g10', state: 'retired' },
+    ] } }])
+    expect(admittedMessages(await commitPrompt(fresh, replay, resumed))).toEqual([])
+  })
+
+  it('keeps active groups on a captured retry and rebases a fresh assembly after a reset', async () => {
+    const { ctx } = await setup({ sdkUpdateGroups: 16 })
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await stepAgent(ctx)
+    const { session } = agent
+    registerEcho(ctx, 'foo')
+    await commitPrompt(ctx, session, agent)
+    registerEcho(ctx, 'describe_image')
+    await commitPrompt(ctx, session, agent)
+    const pending = await ctx.systemPrompt.assemble({ session, scope: agent, toolStep: ToolStep.capture(ctx.tools, agent) })
+    expect(admittedMessages(pending)).toEqual([])
+    session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('Legacy instructions.') }, { surfaceOp: 'append' })
+    const retry = pending.systemUpdates(true).at(-1)!.message
+    expect(retry.source.sections?.map(s => s.name)).toContain('tools:sdk:inc:g10')
+    expect(extractTextContent(retry.content)).toContain('tools.describe_image:')
+    const fresh = admittedMessages(await commitPrompt(ctx, session, agent)).at(-1)!
+    expect(fresh.source.sections?.filter(s => s.name.startsWith('tools:sdk'))).toMatchObject([{ name: 'tools:sdk' }])
+    expect(extractTextContent(fresh.content)).toContain('tools.describe_image:')
+    expect(admittedMessages(await commitPrompt(ctx, session, agent))).toEqual([])
+  })
+
+  it.each([{}, { sdkUpdateGroups: 0 }])('replaces the entire SDK when grouping is disabled (%j)', async (options) => {
+    const { ctx } = await setup(options)
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await stepAgent(ctx)
+    registerEcho(ctx, 'foo')
+    await commitPrompt(ctx, agent.session, agent)
+    registerEcho(ctx, 'describe_image')
+    const updated = admittedMessages(await commitPrompt(ctx, agent.session, agent))
+    expect(updated).toMatchObject([{ source: { sections: [{ name: 'tools:sdk', state: 'active' }] } }])
+    const sdk = extractTextContent(updated[0]!.content)
+    expect(sdk).toContain('tools.foo:')
+    expect(sdk).toContain('tools.describe_image:')
+  })
+
+  it.each([-1, 1.5, 33])('rejects sdkUpdateGroups=%s in configuration', (sdkUpdateGroups) => {
+    expect(() => PtcRegistryPlugin.Config({ sdkUpdateGroups })).toThrow('sdkUpdateGroups')
   })
 
   it("mode 'ptc' states the run_code-only rule BEFORE the per-tool guidance that names each tool", async () => {

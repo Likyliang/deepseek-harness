@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-tool-registry-ptc/use-this-package:
-  en: 5487aec69a3de202
-  zh: a9d5e5c9a4c5138f
+  en: 1b33697b802d2cc7
+  zh: 6fc327d9e35b8d50
 /deepseek-ai-dsh-tool-registry-ptc/understand-the-implementation:
   en: 6d38d940615ad216
   zh: e0d33d0fe56ef2ea
 /deepseek-ai-dsh-tool-registry-ptc/understand-the-implementation/ptc-mode:
-  en: 69a7a27bb941a044
-  zh: 43370ed8c0dfbc6a
+  en: ce1f0b250afddb8f
+  zh: ceff028e6f2b69cd
 /deepseek-ai-dsh-tool-registry-ptc/further-exploration:
   en: a75727da5e49a6d7
   zh: ed9d433a7e6034c3
@@ -47,6 +47,27 @@
 /deepseek-ai-dsh-tool-registry-ptc/model-experience/ptc-mode-schema-and-system-prompt/kv-cache-effect:
   en: 9afb9ba68eb2c600
   zh: 447b17b983a58774
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root:
+  en: d9eaf006680467b7
+  zh: 665fb2e8cb68eb8a
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees:
+  en: b8108d37b41e6d13
+  zh: 72a48880f2b4ae74
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees/update-to-group-10:
+  en: 7e46608575a1880f
+  zh: ef0800d75d60c2ac
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees/restoration-of-group-10:
+  en: 830e841584d3a1b1
+  zh: f801631faa6be0de
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees/retirement-of-group-10-on-fallback-to-the-full-sdk:
+  en: c5c9c36e442b505a
+  zh: 67ca756ceb38aa5f
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/token-effect:
+  en: e304d566d678ea53
+  zh: dc6ad9f3ae3fbc6d
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/kv-cache-effect:
+  en: 3b757b8efa2e7681
+  zh: 9b25557dcf31f82f
 /deepseek-ai-dsh-tool-registry-ptc/model-experience/included-program-tools:
   en: d617b89ef75d0c89
   zh: 84ddb49f15ad5536
@@ -60,8 +81,8 @@
   en: f4703836365dc3d4
   zh: a09ff48a6550fd69
 /deepseek-ai-dsh-tool-registry-ptc/known-limitations-and-deferred-work:
-  en: 43944528ff47587c
-  zh: 19d1e2183a07aa2f
+  en: 6b9ab322bae051cf
+  zh: 5bbb93128d6858f7
 /deepseek-ai-dsh-tool-registry-ptc/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

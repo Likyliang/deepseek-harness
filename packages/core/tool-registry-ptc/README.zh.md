@@ -34,6 +34,8 @@ kind: "package-reference"
     maxParallelSubCalls: 10
 ```
 
+如果会话期间可见工具经常变化，可在 `config` 中添加 `sdkUpdateGroups: 16`，按组更新 SDK 声明。组数可设为 `1` 至 `32` 的任一整数。使用默认值 `0` 时，SDK 每次有变动都会整段更新。分组仅对 PTC 根注册表生效，不影响引入的程序工具、执行权限或审批检查。
+
 根 `run_code` 调用是独占调用，按串行执行。`maxParallelSubCalls` 限制每个程序中并行安全的嵌套调用数，默认值为 `10`；值必须是正整数，`1` 表示串行执行。独占调用构成屏障。
 
 `maxSubCallsPerMinute` 默认值为 `1024`，必须是正整数。每次 `run_code` 的工具调用额度为 `floor(最终 timeoutMs / 60000 × maxSubCallsPerMinute)`：Node 默认超时为两分钟，因此允许 2048 次。计算前先应用运行时默认值和超时上限；没有截止时间时，调用额度也没有有限上限。这是总额度，不是滑动窗口，因此可以集中调用。所有工具绑定共用计数，排队调用、无效参数和失败调用也计入。达到上限后，下一次尝试会通过运行时取消路径终止整个程序，取消进行中的子调用，并放弃排队调用，然后返回 `CODE_RUN_FAILED`。与超时一样，捕获绑定错误也不能让程序继续运行；运行时保留的状态会被丢弃。已完成的工具操作仍然生效，新的程序重新计数。
@@ -68,6 +70,10 @@ kind: "package-reference"
 
 PTC 根注册表公开保留的 `run_code` 条目，以及确定性的 TypeScript SDK。每个 SDK 绑定捕获冻结的 ToolSchema，经由调度器传入该次执行上下文。存在模型步骤时，第一次绑定查询会固定该步骤声明的绑定，因此 SDK、该步骤的程序及其嵌套调用使用相同的定义；模型响应期间被替换或新增的绑定在下一个步骤之前以 `UNKNOWN_TOOL` 失败。已开始的调用在策略之前只记录配对 id、名称和规范化参数；其结算事件保留渲染结果、可选展示元数据与结构化错误；元数据由该次调用的规范值投影并冻结，不改变程序读取的值或模型内容。描述与参数 schema 仅临时存活，不进入 Session 事件或 SDK 输出。调用通过复用原生并发约定的每次运行独有池调度。模型直接调用某个绑定名称时，该调用会在 `tools/pre-execute`、审批、守卫和执行包装层之前以 `UNKNOWN_TOOL` 失败，其消息会列出该 Agent 可以直接调用的条目，例如 `run_code`；通告的工具与可调用的工具保持一致。中间绑定值只存在于执行局部；只有外层 `run_code` 结果有硬大小上限。
 
+开启分组后，首个步骤照常提交完整的 `tools:sdk` 段，作为后续更新的基线。注册表按工具名固定分组，之后只追加声明有变化的组。某组恢复到初始状态时，注册表撤销该组的更新。注册表从[系统提示词](../system-prompt/README.zh.md#use-this-package)读取已提交的段，因此恢复会话时能保留仍然生效的更新，无需改写历史消息。
+
+压缩（compaction）后重新组装时，注册表用当前完整的 SDK 建立新基线。如果重试沿用压缩前的组装结果，宿主就用当时捕获的基线和仍然生效的分组重建提示词。如果 SDK 使用说明有变，或声明格式有歧义，注册表就回退到完整 SDK，并撤销仍然生效的分组更新。
+
 文本展示复用已完成流水线中经过内容策略处理的 `output.render` 结果，不会再次执行工具或渲染。仅针对派发日志的替换不改变程序的展示文本。
 
 新子调用使用 `<parent>:ptc:<n>` 标识。消费方将这些标识视为不透明值，并通过精确相等关联事件；恢复的历史标识保留原始字节。
@@ -85,6 +91,7 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
 通过 `mountRoot()` 挂载自有根注册表的自定义宿主集成保留该 `PtcToolRegistry` 实例，并调用 `reset(agent)` 清空该 Agent 的环境；重置不是模型工具或 SDK 绑定。该操作要求运行时保留状态，会取消活动调用、调用 `release(agent)`，并等待进程及已启动嵌套工具的清理，无需程序响应。运行时报告持久环境失效后，`agent/pre-step` 检查 Agent 当前能否直接或通过 SDK 绑定调用该程序。如果可以，该步骤会记录一条提醒，要求重新创建变量和对象句柄，并先检查已完成的外部操作再决定是否重做。即使提供方重新加载或步骤被取消，Agent 也会保留待投递的提醒，直到它写入 Session 历史。Agent 带历史启动时，新的状态所有者从空环境开始，模型首次能调用该程序时也会收到这条提醒。并发重置共享清理过程。运行时缺失或不受支持时，操作拒绝但不阻止后续准入。清理失败会抛出 `CodeResetFailedError`；后续程序报告带宿主重置指引的 `CodeRunFailedError`，直到显式重试成功。重置不会撤销已完成的工具操作。
 
 - [`src/index.ts`](src/index.ts) — `PtcToolRegistry` 及其 `mountRoot()`、根注册表插件、按步骤固定的绑定与宿主环境重置。
+- [`src/sdk-updates.ts`](src/sdk-updates.ts) — 分配工具分组、比较声明和恢复原始 SDK 绑定。
 - [`src/ptc.ts`](src/ptc.ts) — 程序入口：schema 文本、运行时检查、嵌套绑定与结果投影。
 - [`src/ptc-calls.ts`](src/ptc-calls.ts) — 调用准入和取消；重置等待运行时释放及嵌套工具清理后，才接纳新调用。
 
@@ -144,6 +151,38 @@ Error: code run failed (abort): run_code exceeded its limit of 2048 tool calls (
 
 只要根注册表选择、生成的 SDK、传输 schema 与可见工具集合不变，前缀就保持稳定。根注册表或筛选器变更可能从第一个改变的提示词或 schema token 起使复用失效。修改 `maxSubCallsPerMinute` 不会改变提示词或 schema token。
 
+### PTC 根注册表的 SDK 增量更新
+
+#### 模型可见内容
+
+以 `sdkUpdateGroups: 16` 为例，如果已有 `image` 和 `foo` 两个工具，新增 `describe_image` 会更新 `tools:sdk:inc:g10`。模型先读到下方第一条通知，再读到 `describe_image` 和 `image` 的声明。移除 `describe_image` 后，第二条通知和 `image` 的声明将该组恢复到初始状态。两次更新都不影响第 07 组的 `foo`。如果某组原本没有工具，恢复时会显示 `This group is empty.`。
+
+##### 更新第 10 组
+
+```markdown
+[run_code group 10/16] This update replaces all earlier updates to this group. Use the following declarations over the original SDK. All other tools stay unchanged.
+```
+
+##### 恢复第 10 组
+
+```markdown
+[run_code group 10/16] Cancel every update to this group. Restore its original tools below. Other groups stay unchanged. Unavailable tools: ["describe_image"].
+```
+
+##### 回退到完整 SDK 时撤销第 10 组的更新
+
+```markdown
+Disregard all updates to run_code group 10. Follow the current SDK.
+```
+
+#### Token 影响
+
+分组不会给初始 SDK 增加文本。此后每次更新都会追加通知和变更组内当前的全部声明，未变更的组不增加 token。局部变更可以节省 token，但若许多组同时变化，开销可能超过更新完整 SDK。
+
+#### KV Cache 影响
+
+如果适配器保留系统消息的原有位置，追加分组更新就能保留此前的请求前缀。重建提示词或修改 `run_code` schema 可能从首个变化的 token 起限制前缀复用。
+
 ### 引入的程序工具
 
 #### 模型可见内容
@@ -164,6 +203,7 @@ Error: code run failed (abort): run_code exceeded its limit of 2048 tool calls (
 
 以下约束适用于宿主集成及已开始的调用。
 
+- **恢复会话时更换根注册表** — 如果新进程启动时没有加载 PTC 注册表，就无法撤销之前的 SDK 更新。直接切换到原生根注册表时，请新建会话。
 - **程序 Image 需要返回值引用**：read_image、CUA 截图以及其 `{ type: 'image', attachment }` 条目引用了每张结果图片的返回值会产生 `Image`；其他图片工具保留其声明的返回值，并将图片自动附加到模型的额外上下文。
 - **程序 Image 要求附件路径映射**：文件系统必须将宿主存储的附件映射为程序可读的路径。`fs-ssh` 没有这项映射，因此该组合中的 read_image 与 CUA 图片适配会拒绝，而返回值引用的图片保持原始 JSON，并作为额外上下文进入模型。
 - **没有内置重置控件**：自带的 Loader 插件不通过服务、GUI 控件或 SDK 端点暴露其注册表实例。需要重置的宿主必须构造 `PtcToolRegistry`、用 `mountRoot()` 挂载它，并在自己的组合中保留它，该集成负责失败后的重试。

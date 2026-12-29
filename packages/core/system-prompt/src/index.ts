@@ -572,6 +572,17 @@ export class SystemPrompt extends Service {
   }
 
   /**
+   * Read effective instructions for contributors preparing an incremental update.
+   * @param session - Session that will receive the next assembly.
+   * @returns Detached sections, or an empty list during a rebuild or a complete override.
+   */
+  committedSections(session: Session): readonly { readonly name: string; readonly order: number; readonly text: string }[] {
+    const state = this.admission.stateOf(session)
+    if (state.complete || state.needsRebuild) return []
+    return state.sections.map(section => ({ ...section }))
+  }
+
+  /**
    * Register a section; the nearest scope wins, then the latest registration
    * within that scope. Disposal reveals the next live definition. Retirement
    * is admitted only after no registration remains in the visible scope chain.

@@ -137,6 +137,13 @@ Registry service for the prompt inputs assembled before each model step.
 
 ```ts cordis-catalog
 /**
+ * Read effective instructions for contributors preparing an incremental update.
+ * @param session - Session that will receive the next assembly.
+ * @returns Detached sections, or an empty list during a rebuild or a complete override.
+ */
+committedSections(session: Session): readonly { readonly name: string; readonly order: number; readonly text: string }[]
+
+/**
  * Register a section; the nearest scope wins, then the latest registration
  * within that scope. Disposal reveals the next live definition. Retirement
  * is admitted only after no registration remains in the visible scope chain.
@@ -218,6 +225,8 @@ refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptA
  */
 async assemble(context: AssembleContext = {}): Promise<PromptAssembly>
 ```
+
+Types: [Session](session.md)
 
 Source: [`packages/core/system-prompt/src/index.ts`](../../packages/core/system-prompt/src/index.ts)
 

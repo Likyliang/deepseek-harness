@@ -6233,12 +6233,14 @@ export interface Config {
 - `source`: [`packages/core/tool-registry-ptc/src/config.ts`](../packages/core/tool-registry-ptc/src/config.ts)
 
 ```ts config-catalog
-/** Program execution limits. */
+/** Program execution limits and root SDK updates. */
 export interface Config {
   /** Nested tool-call attempts per minute of resolved runtime timeout, including failed calls. */
   maxSubCallsPerMinute: number
   /** Maximum overlapping concurrency-safe program subcalls. */
   maxParallelSubCalls: number
+  /** Groups for incremental root SDK updates, from 1 to 32. The default 0 keeps whole-section updates. */
+  sdkUpdateGroups?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-ptc -->

@@ -10,6 +10,7 @@ import { errorMessage } from '@deepseek-ai/dsh-error'
 import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
 import { projectBindingSchema, renderToolsSdk } from './ts-types.ts'
 import { Config } from './config.ts'
+import { mountSdkUpdates } from './sdk-updates.ts'
 import { PtcCalls } from './ptc-calls.ts'
 import { CodeResetFailedError } from './errors.ts'
 
@@ -47,6 +48,7 @@ export class PtcToolRegistry implements ToolRegistry {
   private readonly bindingEntries: ToolEntries
   private readonly stepBindings = new WeakMap<ToolStep, ReadonlyMap<string, ToolDefinition>>()
   private readonly pipeline: ToolExecutionPipeline
+  private readonly sdkUpdateGroups: number
   private readonly calls: PtcCalls
   private readonly entry: ProgramTool
 
@@ -62,6 +64,7 @@ export class PtcToolRegistry implements ToolRegistry {
   ) {
     const runtime = options.runtime === undefined ? undefined : requireRuntimeLanguage(options.runtime)
     const config = Config(options.config ?? {})
+    this.sdkUpdateGroups = config.sdkUpdateGroups ?? 0
     const name = options.name
     this.bindingEntries = new ToolEntries(`PTC registry "${name}"`)
     this.calls = new PtcCalls(ctx)
@@ -194,6 +197,7 @@ export class PtcToolRegistry implements ToolRegistry {
         interpolate: false,
         text: ({ toolStep }) => toolStep !== undefined && registry.declaredBy(toolStep) ? registry.renderSdk(toolStep) : '',
       })
+      yield mountSdkUpdates(ctx, registry, registry.sdkUpdateGroups)
     }, 'ptc-tool-registry.root')
   }
 
@@ -229,7 +233,7 @@ export const inject = ['tools', 'systemPrompt', 'ptcRuntime']
  * Select a PTC root with the `run_code` entry in the mounting scope.
  * Schema projection and execution reject unsupported runtime languages.
  * @param ctx - context owning the root selection and its lifetime.
- * @param config - timeout-based program call allowance and concurrency limits.
+ * @param config - program call limits and optional root SDK grouping.
  */
 export function apply(ctx: Context, config: Config): void {
   // A program acts on the machine its run_code call runs on.
