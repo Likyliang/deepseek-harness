@@ -577,6 +577,7 @@ tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
 ```
 
 Current tool status
+
 document_convert is now available in the run_code SDK.
 
 [run_code group 08/16] Use these declarations for this group. Ignore earlier versions of this group.
@@ -605,6 +606,7 @@ tools.document_recalculate: (args: {
 ```
 
 Current tool status
+
 document_recalculate is now available in the run_code SDK.
 
 [run_code group 09/16] Use these declarations for this group. Ignore earlier versions of this group.
@@ -681,4 +683,5 @@ tools.document_render: (args: {
 ```
 
 Current tool status
+
 document_render is now available in the run_code SDK.

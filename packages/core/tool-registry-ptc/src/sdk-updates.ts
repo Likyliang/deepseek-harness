@@ -7,7 +7,8 @@ const GROUP = 'tools:sdk:inc:g'
 const GROUP_NAME = /^tools:sdk:inc:g(?:[0-2]\d|3[01])$/u
 const TOOL = '\n\nAvailable `run_code` tool '
 const FENCE = '\n```'
-const STATUS = '\n\nCurrent tool status\n'
+const STATUS = '\n\nCurrent tool status\n\n'
+const CONTEXT = 'tools:sdk:availability'
 
 interface Binding {
   name: string
@@ -94,11 +95,12 @@ function retirement(name: string): string {
 // Admission compares each captured contribution with the committed one.
 // Keep every outstanding override in the capture so a compaction between
 // assembly and retry can rebuild from the baseline and the active groups.
-function changes(original: Section, current: Section, old: ReadonlyMap<string, string>, count: number): Section[] | undefined {
+function changes(original: Section, current: Section, old: ReadonlyMap<string, string>, count: number) {
   const base = partition(original.text, count)
   const next = partition(current.text, count)
   if (!base || !next || base.guide !== next.guide) return
   const updates: Section[] = []
+  const active: string[] = []
   for (const [i, list] of next.groups.entries()) {
     const initial = base.groups[i] ?? []
     const id = String(i).padStart(2, '0')
@@ -112,6 +114,7 @@ function changes(original: Section, current: Section, old: ReadonlyMap<string, s
     const declarations = list.map(entry => entry.text).join('')
     const scope = list.length ? 'Use these declarations for this group.' : 'This group is empty.'
     const state = availability(restore ? previous : initial, list, restore)
+    if (!restore && state) active.push(state)
     const footer = state && STATUS + state
     const text = `${label} ${scope} Ignore earlier versions of this group.${declarations}${footer}`
     const section = { name, order: current.order, interpolate: false, text }
@@ -122,15 +125,18 @@ function changes(original: Section, current: Section, old: ReadonlyMap<string, s
     } else {
       // Keep the committed text independent of the previous step. Only the
       // transition notice mentions a removed addition or a returning original.
-      const baseline = new Set(initial.map(entry => entry.name))
+      const baseline = new Map(initial.map(entry => [entry.name, entry.text]))
       const live = new Set(list.map(entry => entry.name))
-      const seen = new Set(previous.map(entry => entry.name))
+      const seen = new Map(previous.map(entry => [entry.name, entry.text]))
       const removed = previous.filter(entry => !baseline.has(entry.name) && !live.has(entry.name))
-      const returned = list.filter(entry => baseline.has(entry.name) && !seen.has(entry.name))
-      updates.push({ ...section, replacement: availability(removed, returned, true) })
+      const returned = list.filter(entry => baseline.get(entry.name) === entry.text && seen.get(entry.name) !== entry.text)
+      const notices = returned.map(({ name }) => seen.has(name)
+        ? `${name} uses its original signature again. See its declaration below.`
+        : `${name} is available again in the run_code SDK.`)
+      updates.push({ ...section, replacement: [availability(removed, [], true), ...notices].filter(Boolean).join('\n') })
     }
   }
-  return updates
+  return { updates, active }
 }
 
 /**
@@ -166,10 +172,18 @@ export function mountSdkUpdates(ctx: Context, registry: PtcToolRegistry, count: 
       if (count && registry.declaredBy(context.toolStep) && original && original.order === sdk.order && sdk.text === source &&
         sdk.interpolate === false && !sdk.retire && sdk.replacement === undefined &&
         !sections.some(s => names.includes(s.name)) && [...old.keys()].every(name => names.includes(name))) {
-        const updates = changes(original, sdk, old, count)
-        if (updates) {
+        const delta = changes(original, sdk, old, count)
+        if (delta) {
           sections[sections.indexOf(sdk)] = { ...sdk, text: original.text }
-          return { ...view, sections: [...sections, ...updates] }
+          // The runtime snapshot follows the model-switch notice. Keep only
+          // active differences so an unchanged step reuses the same snapshot.
+          const contexts = [...view.contexts]
+          if (delta.active.length && !contexts.some(entry => entry.name === CONTEXT)) {
+            const summary = '- ' + delta.active.join('\n').replaceAll('\n', '\n- ')
+            const text = '## Changes to the run_code SDK\n\nThe previous SDK is out of date. Apply these changes before using tools or describing the current SDK.\n\n' + summary
+            contexts.push({ name: CONTEXT, text, interpolate: false })
+          }
+          return { ...view, contexts, sections: [...sections, ...delta.updates] }
         }
       }
       // On a configuration change the host can omit a byte-identical SDK.
@@ -179,7 +193,7 @@ export function mountSdkUpdates(ctx: Context, registry: PtcToolRegistry, count: 
         const previousCount = Number(prior?.match(/^\[run_code group \d\d\/(\d{1,2})\]/u)?.[1])
         if (previousCount > 0 && previousCount <= 32) {
           const notices = changes(original, sdk, old, previousCount)
-          if (notices?.length === old.size) return { ...view, sections: [...sections, ...notices] }
+          if (notices?.updates.length === old.size) return { ...view, sections: [...sections, ...notices.updates] }
         }
       }
       for (const name of old.keys()) {

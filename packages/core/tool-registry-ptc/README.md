@@ -155,14 +155,13 @@ Prefix-stable while the root selection, generated SDK, transport schema, and vis
 
 #### What the model sees
 
-With `sdkUpdateGroups: 16`, adding `describe_image` alongside `image` and `foo` updates only group 10. The model receives the current declarations for `describe_image` and `image` followed by the status below. Removing `describe_image` restores the original `image` declaration and names the withdrawn tool. Neither update repeats `foo` in group 07.
-
-When a baseline tool returns, the update marks it available again. If the group still differs from its baseline, a separate notice before the declarations names returning baseline tools and withdrawn additions once. An empty group reports `This group is empty.`.
+With `sdkUpdateGroups: 16`, adding `describe_image` alongside `image` and `foo` updates only group 10. The model receives the current declarations for `describe_image` and `image` followed by the status below. Removing `describe_image` restores the original `image` declaration and names the withdrawn tool. Neither update repeats `foo` in group 07. When a baseline tool returns, the update marks it available again. If the group still differs from its baseline, a separate notice before the declarations names returning baseline tools and withdrawn additions once. An empty group reports `This group is empty.`.
 
 ##### Added tool
 
 ```markdown
 Current tool status
+
 describe_image is now available in the run_code SDK.
 ```
 
@@ -170,6 +169,7 @@ describe_image is now available in the run_code SDK.
 
 ```markdown
 Current tool status
+
 describe_image is unavailable in the run_code SDK.
 ```
 
@@ -177,6 +177,7 @@ describe_image is unavailable in the run_code SDK.
 
 ```markdown
 Current tool status
+
 image is available again in the run_code SDK.
 ```
 
@@ -188,7 +189,7 @@ Disregard all updates to run_code group 10. Follow the current SDK.
 
 #### Token effect
 
-Grouping adds no text to the initial SDK. Each update adds the changed group’s current declarations and names the tools whose availability or signature changed. Unchanged groups add no tokens. Small changes can save tokens, while changes across many groups can cost more than a full SDK update.
+Grouping adds no text to the initial SDK. When runtime context is enabled, its snapshot also summarizes active differences from the baseline after any model switch notice. Restoring the baseline clears the summary. Changes to other runtime facts can repeat it. Each update adds the changed group’s current declarations and names the tools whose availability or signature changed. Small changes can save tokens, while changes across many groups can cost more than a full SDK update.
 
 #### KV Cache effect
 
