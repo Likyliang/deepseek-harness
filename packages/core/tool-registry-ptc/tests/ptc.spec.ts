@@ -588,8 +588,16 @@ describe('mode-aware wire contribution', () => {
     expect(update).toContain('describe_image is now available in the run_code SDK.')
     expect(update).not.toContain('tools.foo:')
     expect(draft.systemUpdates(true)).toEqual([])
-    expect(availability(draft)?.text).toContain('- describe_image is now available in the run_code SDK.')
-    expect(availability(draft)?.text).not.toContain('tools.image:')
+    expect(availability(draft)?.text).toBe([
+      '## Group 10: current tool availability',
+      '',
+      '| Tool | Available? |',
+      '|---|---|',
+      '| describe_image | true |',
+      '| image | true |',
+      '',
+      'The previous SDK is out of date. Apply these changes before using tools or describing the current SDK.',
+    ].join('\n'))
 
     const replay = await createUnpublishedSession(ctx, { id: session.id, header: session.header, seed: session.snapshotEvents() })
     const { agent: resumed } = await mintAgentScope(ctx, 'resumed', replay)
@@ -624,7 +632,12 @@ describe('mode-aware wire contribution', () => {
     await commit()
     removeScan()
     removeImage()
-    const empty = extractTextContent((await commit())[0]!.content)
+    const cleared = await commitPrompt(ctx, agent.session, agent)
+    const empty = extractTextContent(admittedMessages(cleared)[0]!.content)
+    const status = cleared.contexts.find(c => c.name === 'tools:sdk:availability')?.text
+    expect(status).toContain('| image | false |')
+    expect(status).not.toContain('scan_image')
+    expect(status).not.toContain('| true |')
     expect(empty.match(/\b\w+ is unavailable in the run_code SDK\./gu)?.sort()).toEqual([
       'image is unavailable in the run_code SDK.',
       'scan_image is unavailable in the run_code SDK.',
@@ -650,6 +663,10 @@ describe('mode-aware wire contribution', () => {
     onTestFinished(() => ctx.fiber.dispose())
     const agent = await stepAgent(ctx)
     const commit = async () => admittedMessages(await commitPrompt(ctx, agent.session, agent))
+    const status = async () => {
+      const prompt = await ctx.systemPrompt.assemble({ scope: agent, session: agent.session, toolStep: ToolStep.capture(ctx.tools, agent) })
+      return prompt.contexts.find(c => c.name === 'tools:sdk:availability')?.text
+    }
     const image = defineContentToolFixture({
       name: 'image', description: 'Open an image.', parameters: { path: { type: 'string', required: true } },
       async execute() { return [] },
@@ -679,6 +696,13 @@ describe('mode-aware wire contribution', () => {
     expect(text).toContain('scan_image is now available in the run_code SDK.')
     expect(text.match(/\b\w+ is unavailable in the run_code SDK\./gu)).toEqual(['describe_image is unavailable in the run_code SDK.'])
     expect(text).not.toContain('tools.check:')
+    const groups = await status()
+    expect(groups).toContain('## Group 07: current tool availability')
+    expect(groups).toContain('| foo | true |')
+    expect(groups).toContain('## Group 10: current tool availability')
+    expect(groups).toContain('| image | true |')
+    expect(groups).toContain('| scan_image | true |')
+    expect(groups).not.toContain('describe_image')
     expect(await commit()).toEqual([])
 
     removeRestored()
@@ -690,6 +714,7 @@ describe('mode-aware wire contribution', () => {
     expect(revised).toContain('id: number;')
     expect(revised).not.toContain('path: string;')
     expect(revised).not.toContain('is unavailable in the run_code SDK.')
+    expect(await status()).toContain('| image | true |')
     removeRevision()
     ctx.tools.register(image)
     const original = extractTextContent((await commit())[0]!.content)
@@ -705,6 +730,10 @@ describe('mode-aware wire contribution', () => {
     expect(notice).not.toContain('id: number;')
     expect(notice).toContain('scan_image is unavailable in the run_code SDK.')
     expect(notice).not.toContain('describe_image')
+    const remaining = await status()
+    expect(remaining).toContain('| check | true |')
+    expect(remaining).not.toContain('Group 10')
+    expect(remaining).not.toContain('image')
     expect(await commit()).toEqual([])
   })
 

@@ -88,6 +88,19 @@ function availability(before: readonly Binding[], after: readonly Binding[], res
   return lines.join('\n')
 }
 
+// The runtime context is a snapshot, not an event. Compare with the original
+// SDK so a retry or replay renders the same rows after a group is committed.
+function groupAvailability(id: string, initial: readonly Binding[], current: readonly Binding[]): string {
+  const missing = new Set(initial.map(entry => entry.name))
+  const rows = [`## Group ${id}: current tool availability`, '', '| Tool | Available? |', '|---|---|']
+  for (const { name } of current) {
+    rows.push(`| ${name} | true |`)
+    missing.delete(name)
+  }
+  for (const name of missing) rows.push(`| ${name} | false |`)
+  return rows.join('\n')
+}
+
 function retirement(name: string): string {
   return `Disregard all updates to run_code group ${name.slice(GROUP.length)}. Follow the current SDK.`
 }
@@ -114,7 +127,7 @@ function changes(original: Section, current: Section, old: ReadonlyMap<string, s
     const declarations = list.map(entry => entry.text).join('')
     const scope = list.length ? 'Use these declarations for this group.' : 'This group is empty.'
     const state = availability(restore ? previous : initial, list, restore)
-    if (!restore && state) active.push(state)
+    if (!restore) active.push(groupAvailability(id, initial, list))
     const footer = state && STATUS + state
     const text = `${label} ${scope} Ignore earlier versions of this group.${declarations}${footer}`
     const section = { name, order: current.order, interpolate: false, text }
@@ -175,12 +188,12 @@ export function mountSdkUpdates(ctx: Context, registry: PtcToolRegistry, count: 
         const delta = changes(original, sdk, old, count)
         if (delta) {
           sections[sections.indexOf(sdk)] = { ...sdk, text: original.text }
-          // The runtime snapshot follows the model-switch notice. Keep only
-          // active differences so an unchanged step reuses the same snapshot.
+          // The snapshot follows the model-switch notice. Include unchanged
+          // neighbors so the change notices cannot look like an allowlist.
           const contexts = [...view.contexts]
           if (delta.active.length && !contexts.some(entry => entry.name === CONTEXT)) {
-            const summary = '- ' + delta.active.join('\n').replaceAll('\n', '\n- ')
-            const text = '## Changes to the run_code SDK\n\nThe previous SDK is out of date. Apply these changes before using tools or describing the current SDK.\n\n' + summary
+            const text = delta.active.join('\n\n')
+              + '\n\nThe previous SDK is out of date. Apply these changes before using tools or describing the current SDK.'
             contexts.push({ name: CONTEXT, text, interpolate: false })
           }
           return { ...view, contexts, sections: [...sections, ...delta.updates] }

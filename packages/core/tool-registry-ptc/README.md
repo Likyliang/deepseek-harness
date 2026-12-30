@@ -165,6 +165,19 @@ Current tool status
 describe_image is now available in the run_code SDK.
 ```
 
+##### Runtime snapshot for group 10 after the addition
+
+```markdown
+## Group 10: current tool availability
+
+| Tool | Available? |
+|---|---|
+| describe_image | true |
+| image | true |
+
+The previous SDK is out of date. Apply these changes before using tools or describing the current SDK.
+```
+
 ##### Withdrawn tool
 
 ```markdown
@@ -189,7 +202,7 @@ Disregard all updates to run_code group 10. Follow the current SDK.
 
 #### Token effect
 
-Grouping adds no text to the initial SDK. When runtime context is enabled, its snapshot also summarizes active differences from the baseline after any model switch notice. Restoring the baseline clears the summary. Changes to other runtime facts can repeat it. Each update adds the changed group’s current declarations and names the tools whose availability or signature changed. Small changes can save tokens, while changes across many groups can cost more than a full SDK update.
+Grouping adds no text to the initial SDK. With runtime context enabled, each group that differs from the initial SDK gets an availability table after any model switch notice. The table includes one row for every current tool and every missing baseline tool in that group. Restoring a group to its baseline removes its table. Changes to other runtime facts can repeat the tables. Each update adds the changed group’s current declarations and names the tools whose availability or signature changed. Small changes can save tokens, while changes across many groups can cost more than a full SDK update.
 
 #### KV Cache effect
 

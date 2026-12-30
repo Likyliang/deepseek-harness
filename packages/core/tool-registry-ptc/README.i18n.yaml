@@ -56,6 +56,9 @@
 /deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees/added-tool:
   en: c570cb0f89ecae08
   zh: 9d6a356585ef2a4c
+/deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees/runtime-snapshot-for-group-10-after-the-addition:
+  en: 0981cfc2e09053ed
+  zh: 61f4ef962f08bbee
 /deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/what-the-model-sees/withdrawn-tool:
   en: 4e5f9b7baa42a6c7
   zh: 08b07692de654117
@@ -66,8 +69,8 @@
   en: c5c9c36e442b505a
   zh: 67ca756ceb38aa5f
 /deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/token-effect:
-  en: b32f63556c85f2be
-  zh: 96a95817cb456c12
+  en: 731ab5c03046aa8d
+  zh: a05fd09e85a4daba
 /deepseek-ai-dsh-tool-registry-ptc/model-experience/incremental-sdk-updates-on-the-ptc-root/kv-cache-effect:
   en: 3b757b8efa2e7681
   zh: 9b25557dcf31f82f

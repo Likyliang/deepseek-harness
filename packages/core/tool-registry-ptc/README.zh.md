@@ -165,6 +165,19 @@ Current tool status
 describe_image is now available in the run_code SDK.
 ```
 
+##### 新增工具后第 10 组的运行时快照
+
+```markdown
+## Group 10: current tool availability
+
+| Tool | Available? |
+|---|---|
+| describe_image | true |
+| image | true |
+
+The previous SDK is out of date. Apply these changes before using tools or describing the current SDK.
+```
+
 ##### 撤销工具
 
 ```markdown
@@ -189,7 +202,7 @@ Disregard all updates to run_code group 10. Follow the current SDK.
 
 #### Token 影响
 
-分组不会给初始 SDK 增加文本。启用运行时上下文时，当前快照还会汇总相对初始 SDK 的有效变更。模型切换通知之后是这份快照。全部恢复时宿主会移除汇总。如果其他运行时信息变化，快照可能再次包含这些状态。此后每次更新都会追加变更组内当前的全部声明，并标明可用性或签名发生变化的工具。局部变更可以节省 token，但若许多组同时变化，开销可能超过更新完整 SDK。
+分组不会给初始 SDK 增加文本。启用运行时上下文后，快照为每个仍与初始 SDK 不同的组列出一张工具状态表。表格位于模型切换通知之后。每个当前工具和每个已移除的初始工具各占一行。组内全部声明恢复后，宿主移除该组的表格。如果其他运行时信息变化，快照可能再次包含这些表。此后每次更新都会追加变更组内当前的全部声明，并标明可用性或签名发生变化的工具。局部变更可以节省 token，但若许多组同时变化，开销可能超过更新完整 SDK。
 
 #### KV Cache 影响
 
